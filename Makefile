@@ -1,3 +1,15 @@
+# Na 42 o home tem pouco espaço: se /sgoinfre existir, os caches do
+# uv e do Hugging Face (modelo do LLM) vão para lá. Em outro PC nada muda.
+# Para mudar o caminho: make run CACHE_DIR=/outro/caminho
+ifneq ($(wildcard /sgoinfre),)
+CACHE_DIR ?= /sgoinfre/$(USER)/.cache
+endif
+ifdef CACHE_DIR
+export UV_CACHE_DIR := $(CACHE_DIR)/uv
+export HF_HOME := $(CACHE_DIR)/huggingface
+export UV_LINK_MODE := copy
+endif
+
 all: install
 
 install:
