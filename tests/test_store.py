@@ -10,74 +10,38 @@ from src.retrieval.store import ChunkStore, IndexLoadError
 TEXT = "# A\n" + "alpha " * 50 + "\n# B\n" + "beta " * 50 + "\n"
 
 
-def make_file(tmp_path: Path, name: str, text: str) -> Path:
-    path = tmp_path / name
-    path.write_text(text)
-    return path
-
-
 @pytest.fixture
-def store(tmp_path: Path) -> ChunkStore:
+def store() -> ChunkStore:
     s = ChunkStore(max_chunk_size=200)
-    path = make_file(tmp_path, "a.md", TEXT)
-    s.add_file("a.md", TEXT, MarkdownChunker(200), path.stat())
+    s.add_file("a.md", TEXT, MarkdownChunker(200))
     return s
 
 
-# --- add / remove ----------------------------------------------------------
+# --- add -----------------------------------------------------------------
 
 def test_add_file_registers_chunks(store: ChunkStore) -> None:
     entry = store.files["a.md"]
     assert entry.chunk_ids == sorted(store.chunks)
-    assert entry.size == len(TEXT)
     for cid in entry.chunk_ids:
         chunk = store.chunks[cid]
         assert TEXT[chunk.start:chunk.end] == chunk.text
 
 
-def test_ids_are_never_reused(store: ChunkStore, tmp_path: Path) -> None:
-    old_ids = store.files["a.md"].chunk_ids
-    path = tmp_path / "a.md"
-    new_ids = store.add_file("a.md", TEXT, MarkdownChunker(200),
-                             path.stat())
-    assert not set(old_ids) & set(new_ids)
-    assert min(new_ids) > max(old_ids)
+def test_adding_a_file_twice_is_refused(store: ChunkStore) -> None:
+    with pytest.raises(ValueError, match="already indexed"):
+        store.add_file("a.md", TEXT, MarkdownChunker(200))
 
 
-def test_re_adding_replaces_old_chunks(
-    store: ChunkStore, tmp_path: Path
-) -> None:
-    path = make_file(tmp_path, "a.md", "short text")
-    new_ids = store.add_file("a.md", "short text", MarkdownChunker(200),
-                             path.stat())
-    assert list(store.chunks) == new_ids
-    assert store.files["a.md"].chunk_ids == new_ids
-
-
-def test_remove_file(store: ChunkStore) -> None:
-    ids = store.files["a.md"].chunk_ids
-    assert store.remove_file("a.md") == ids
-    assert store.chunks == {}
-    assert store.files == {}
-
-
-def test_remove_unknown_file(store: ChunkStore) -> None:
-    assert store.remove_file("nope.md") == []
-
-
-def test_blank_file_has_no_chunks(tmp_path: Path) -> None:
+def test_blank_file_has_no_chunks() -> None:
     s = ChunkStore(200)
-    path = make_file(tmp_path, "b.txt", "   \n")
-    assert s.add_file("b.txt", "   \n", PlainTextChunker(200),
-                      path.stat()) == []
+    assert s.add_file("b.txt", "   \n", PlainTextChunker(200)) == []
     assert s.files["b.txt"].chunk_ids == []
 
 
-def test_chunker_size_mismatch(tmp_path: Path) -> None:
+def test_chunker_size_mismatch() -> None:
     s = ChunkStore(2000)
-    path = make_file(tmp_path, "a.md", TEXT)
     with pytest.raises(ValueError):
-        s.add_file("a.md", TEXT, MarkdownChunker(500), path.stat())
+        s.add_file("a.md", TEXT, MarkdownChunker(500))
 
 
 # --- save / load -----------------------------------------------------------

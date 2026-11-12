@@ -1,5 +1,3 @@
-"""Okapi BM25 retriever implementation supporting incremental updates."""
-
 import heapq
 import math
 import pickle
@@ -16,8 +14,7 @@ class BM25Retriever(Retriever):
     """BM25 ranking retriever using an inverted index.
 
     Only raw statistics are stored (postings, lengths); IDF and avgdl
-    are computed at query time, so adding or removing chunks never
-    leaves stale precomputed values behind.
+    are computed at query time.
     """
 
     # Bump when the saved state or the tokenizer changes.
@@ -35,8 +32,7 @@ class BM25Retriever(Retriever):
         """Add a chunk's tokens to the index.
 
         Raises:
-            ValueError: If chunk_id is already indexed (remove it first,
-                otherwise its old terms would stay in the postings).
+            ValueError: If chunk_id is already indexed.
         """
         if chunk_id in self.doc_len:
             raise ValueError(f"chunk {chunk_id} is already indexed")
@@ -47,25 +43,6 @@ class BM25Retriever(Retriever):
         postings = self.postings
         for term, tf in Counter(tokens).items():
             postings.setdefault(term, {})[chunk_id] = tf
-
-    def remove(self, chunk_id: int, text: str) -> None:
-        """Remove a chunk from the index (for incremental updates).
-
-        text must be the one given to add(): re-tokenizing it tells
-        which postings hold the chunk.
-        """
-        if chunk_id not in self.doc_len:
-            return
-        self.total_len -= self.doc_len.pop(chunk_id)
-
-        postings = self.postings
-        for term in set(tokenize(text)):
-            posting = postings.get(term)
-            if posting is None:
-                continue
-            posting.pop(chunk_id, None)
-            if not posting:
-                del postings[term]
 
     def search(self, query: str, k: int) -> list[tuple[int, float]]:
         """Return up to k (chunk_id, score) pairs for a query, best first.

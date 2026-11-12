@@ -1,5 +1,3 @@
-"""Generic helpers shared by every chunker."""
-
 SEPARATORS: tuple[str, ...] = ("\n\n", "\n", " ")
 
 

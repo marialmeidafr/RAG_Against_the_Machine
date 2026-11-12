@@ -69,7 +69,6 @@ make install        # runs uv sync
 | `make lint` | Runs `flake8 .` and `mypy` with the flags required by the subject. |
 | `make lint-strict` | Runs `flake8 .` and `mypy . --strict`. |
 | `make test` | Runs the unit tests with pytest. |
-| `make serve` | Starts the local HTTP API on port 8000 (`make serve PORT=9000` to change it). |
 | `make clean` | Removes caches (`__pycache__`, `.mypy_cache`, `.pytest_cache`). |
 | `make fclean` | `clean`, and also removes `.venv`. |
 
@@ -82,19 +81,16 @@ Every command is run as `uv run python -m src <command> [options]`.
 
 | Command | Description |
 |---|---|
-| `index --max_chunk_size <int>` | Chunks `data/raw/` and saves the index under `data/processed/`. Default and maximum size: 2000 characters. When an index with the same settings exists, only changed files are re-indexed; `--full` rebuilds everything. |
+| `index --max_chunk_size <int>` | Chunks `data/raw/` and saves the index under `data/processed/`. Default and maximum size: 2000 characters. |
 | `search <query> --k <int>` | Prints the top-k sources for one question. |
 | `search_dataset --dataset_path <path> --k <int> --save_directory <dir>` | Searches every question of a dataset and writes a `StudentSearchResults` JSON file. |
 | `answer <query> --k <int>` | Retrieves the sources for one question and prints the generated answer. |
 | `answer_dataset --student_search_results_path <path> --save_directory <dir>` | Generates an answer for every question of a search results file and writes a `StudentSearchResultsAndAnswer` JSON file. |
 | `evaluate --student_search_results_path <path> --dataset_path <path>` | Prints recall@1, @3, @5 and @10 against a reference dataset. |
-| `serve --host <host> --port <int>` | Serves `/search` and `/answer` over a local HTTP API (bonus). |
 
-Every path is a CLI option. `index`, `search`, `search_dataset`, `answer` and
-`serve` also take `--processed_dir`, and `answer`, `answer_dataset` and
-`serve` take `--max_context_tokens`, `--max_new_tokens` and `--model_name`.
-Results are cached by default: `--nocache` turns the cache off, and
-`--cache_dir` (default `data/cache`) sets where answers are cached.
+Every path is a CLI option. `index`, `search`, `search_dataset` and `answer`
+also take `--processed_dir`, and `answer` and `answer_dataset` take
+`--max_context_tokens`, `--max_new_tokens` and `--model_name`.
 
 ## Example usage
 
@@ -133,17 +129,6 @@ uv run python -m src answer "What HTTP endpoint is used to dynamically load a Lo
 uv run python -m src answer_dataset \
   --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   --save_directory data/output/search_results_and_answer/UnansweredQuestions
-
-# 7. Re-index after editing a file: only that file is processed
-uv run python -m src index
-# Incremental update: 0 added, 1 changed, 0 removed, 1250 unchanged
-# Ingestion complete! Indexed 11044 chunks under data/processed/ in 0.5s
-
-# 8. Query the system over HTTP
-make serve        # in one terminal
-curl "http://127.0.0.1:8000/search?query=load+lora+adapter&k=2"
-curl -X POST http://127.0.0.1:8000/answer \
-  -d '{"query": "What HTTP endpoint loads a LoRA adapter?", "k": 3}'
 ```
 
 Search results and answers are written under `data/output/`, in a folder
@@ -183,8 +168,6 @@ generation/context.py ──► generation/prompt.py ──► generation/genera
 | `src/service.py` | Loads the index once and runs searches, for one question or a dataset. |
 | `src/generation/` | Reads the retrieved text, builds the prompt and runs the model. |
 | `src/evaluation.py` | Recall@k, computed the same way as the moulinette. |
-| `src/cache.py` | Small persistent cache used for search results and answers (bonus). |
-| `src/api.py` | Local HTTP API on top of `RagService` (bonus). |
 | `src/cli.py` | Python Fire CLI: validates every argument and turns errors into messages instead of tracebacks. |
 
 Search results only store locations, not text. `answer_dataset` reads the text
@@ -261,79 +244,6 @@ one. The model's thinking mode is turned off, and decoding is greedy with a
 small repetition penalty (1.1), so the same question always gets the same
 answer.
 
-## Bonus features
-
-Three of the five bonuses are implemented: incremental indexing, caching and
-a local HTTP API. Semantic embeddings and hybrid retrieval are not.
-
-### Incremental indexing
-
-When the index already exists and was built with the same settings (chunk
-size, corpus root, excluded directories), `index` only re-processes what
-changed since the last run:
-
-- for each file, the modification time and size saved at indexing time are
-  compared with the ones on disk;
-- a new file is chunked and added, a removed file has its chunks taken out of
-  the store and of BM25, and a changed file is removed and then added again;
-- BM25 only stores raw counts (term frequencies and lengths), so removing a
-  chunk leaves no stale value behind: IDF and the average length are
-  recomputed at query time.
-
-Other settings, a missing index or `--full` trigger a full rebuild. The
-result is the same as a full rebuild (checked by
-`tests/test_incremental.py`), but much faster:
-
-| Run | Time |
-|---|---|
-| Full build | 7.8 s |
-| Nothing changed | 0.3 s |
-| 1 file changed, 1 added, 1 removed | 0.5 s |
-
-### Caching
-
-- **Index**: the chunks and the BM25 index are saved once under
-  `data/processed/` and reloaded in about 0.2 s, instead of chunking the
-  corpus again.
-- **Search results**: stored in `data/processed/search_cache.json`, keyed by
-  the query (extra spaces ignored) and k. The file is tied to the `build_id`
-  that each index save writes in `manifest.json`, so re-indexing invalidates
-  it. A cached query is answered without loading the index at all, which is
-  what speeds up the cold start.
-- **Answers**: stored in `data/cache/answers.json`, keyed by a hash of the
-  model, the generation settings, the system prompt, the question and the
-  text of every snippet. If any of them changes, the answer is generated
-  again. The file is saved after each answer, so an interrupted
-  `answer_dataset` resumes where it stopped.
-
-A missing, corrupted or unwritable cache file never breaks a command: it
-only means no cache. `--nocache` turns caching off.
-
-| Run | Without cache | From cache |
-|---|---|---|
-| `search_dataset`, 100 docs questions | 1.2 s (1.6 s with Python start-up) | 0.0 s (0.35 s) |
-| `answer`, one question | about 20 to 45 s | 0.4 s |
-
-### Local HTTP API
-
-`uv run python -m src serve` (or `make serve`) starts a small HTTP server on
-`127.0.0.1:8000`, built on Python's standard `http.server`, so it needs no
-extra dependency. Requests are validated with the same pydantic models as the
-rest of the project.
-
-| Endpoint | Parameters | Reply |
-|---|---|---|
-| `GET /health` | none | `{"status": "ok"}` |
-| `GET /search` or `POST /search` | `query`, `k` (1 to 100, default 10) | `query`, `k`, `retrieved_sources` |
-| `GET /answer` or `POST /answer` | `query`, `k` | the same, plus `answer` |
-
-GET takes the parameters in the query string, POST in a JSON body. The index
-and the model are loaded once and shared by every request. Errors come back
-as JSON with a status code (400 bad JSON, 404 unknown endpoint, 413 body too
-large, 422 invalid parameters, 503 no index, 500 generation failure), and no
-request can stop the server. Requests are handled one at a time: on a CPU,
-generating two answers at once would not be faster.
-
 ## Performance analysis
 
 Measured on a 4-core laptop CPU, without a GPU.
@@ -388,8 +298,7 @@ default values), so 1,500 was kept.
   headings keeps related lines together, and merging small pieces avoids
   thousands of tiny chunks with too few words to rank well.
 - **Raw statistics in the index**: BM25 stores only term frequencies and
-  lengths. IDF and the average length are computed at query time, so adding
-  or removing a chunk never leaves stale values behind.
+  lengths. IDF and the average length are computed at query time.
 - **Atomic saves and a manifest**: each index file is written to a temporary
   file and then renamed, and `manifest.json` is written last. An interrupted
   `index` cannot leave a half-written index that loads without error; a

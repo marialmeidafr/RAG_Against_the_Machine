@@ -95,34 +95,11 @@ def test_retriever_is_abstract() -> None:
         Retriever()  # type: ignore[abstract]
 
 
-# --- remove (incremental) --------------------------------------------------
-
-def test_remove_restores_previous_state(bm25: BM25Retriever) -> None:
-    before = bm25.search("lora config", k=10)
-    bm25.add(99, "lora lora config extra")
-    bm25.remove(99, "lora lora config extra")
-    assert bm25.search("lora config", k=10) == before
-    assert 99 not in bm25.doc_len
-    assert "extra" not in bm25.postings
-
+# --- add --------------------------------------------------------------------
 
 def test_add_twice_is_refused(bm25: BM25Retriever) -> None:
     with pytest.raises(ValueError):
         bm25.add(0, "anything")
-
-
-def test_remove_unknown_is_noop(bm25: BM25Retriever) -> None:
-    before = bm25.search("lora", k=10)
-    bm25.remove(1234, "lora")
-    assert bm25.search("lora", k=10) == before
-
-
-def test_remove_everything(bm25: BM25Retriever) -> None:
-    for cid, text in DOCS.items():
-        bm25.remove(cid, text)
-    assert bm25.postings == {}
-    assert bm25.doc_len == {}
-    assert bm25.total_len == 0
 
 
 # --- save / load -----------------------------------------------------------

@@ -1,5 +1,3 @@
-"""Recall@k, computed like the moulinette for our own iteration."""
-
 from src.models import (AnsweredQuestion, MinimalSource, RagDataset,
                         StudentSearchResults)
 

@@ -8,7 +8,6 @@ DATASETS ?= docs code
 K ?= 10
 MAX_CHUNK_SIZE ?= 2000
 SCOPE = UnansweredQuestions
-PORT ?= 8000
 
 run:
 	@echo " 🤖 Starting RAG..."
@@ -31,9 +30,6 @@ run:
 			--student_search_results_path data/output/search_results/$(SCOPE)/$$name \
 			--save_directory data/output/search_results_and_answer/$(SCOPE) || exit 1; \
 	done
-
-serve:
-	@uv run python -m src serve --port $(PORT)
 
 lint:
 	@echo "🔍 Checking style (flake8)..."
@@ -67,4 +63,4 @@ fclean: clean
 
 re: fclean all
 
-.PHONY: all install run serve debug clean fclean lint lint-strict test re
+.PHONY: all install run debug clean fclean lint lint-strict test re

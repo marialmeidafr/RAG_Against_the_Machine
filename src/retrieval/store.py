@@ -1,4 +1,3 @@
-import os
 import pickle
 from pathlib import Path
 from pydantic import BaseModel
@@ -10,12 +9,9 @@ class IndexLoadError(Exception):
 
 
 class FileEntry(BaseModel):
-    """Metadata record for a single indexed file
-    to support incremental updates."""
+    """The chunks of a single indexed file."""
 
     file_path: str
-    mtime: float
-    size: int
     chunk_ids: list[int]
 
 
@@ -23,7 +19,7 @@ class ChunkStore:
     """Manages chunks and file metadata with stable IDs using
     a dictionary backend."""
 
-    FORMAT_VERSION = 1
+    FORMAT_VERSION = 2
     FILE_NAME = "store.pkl"
 
     def __init__(self, max_chunk_size: int = 2000) -> None:
@@ -38,14 +34,13 @@ class ChunkStore:
         path: str,
         text: str,
         chunker: Chunker,
-        stat: os.stat_result,
     ) -> list[int]:
         """Chunk a file, assign stable IDs, register its FileEntry,
         and return new chunk IDs.
 
         Raises:
-            ValueError: If the chunker was built with another
-                max_chunk_size than this store.
+            ValueError: If the file is already in the store, or the
+                chunker was built with another max_chunk_size.
         """
         if chunker.max_chunk_size != self.max_chunk_size:
             raise ValueError(
@@ -53,7 +48,7 @@ class ChunkStore:
                 f"not match the store ({self.max_chunk_size})"
             )
         if path in self.files:
-            self.remove_file(path)
+            raise ValueError(f"{path} is already indexed")
 
         raw_chunks = chunker.chunk(path, text)
         new_chunk_ids: list[int] = []
@@ -67,24 +62,9 @@ class ChunkStore:
 
         self.files[path] = FileEntry(
             file_path=path,
-            mtime=stat.st_mtime,
-            size=stat.st_size,
             chunk_ids=new_chunk_ids,
         )
         return new_chunk_ids
-
-    def remove_file(self, path: str) -> list[int]:
-        """Remove a file and its associated chunks,
-        returning the removed chunk IDs."""
-        if path not in self.files:
-            return []
-
-        entry = self.files.pop(path)
-        removed_ids = entry.chunk_ids
-        for chunk_id in removed_ids:
-            self.chunks.pop(chunk_id, None)
-
-        return removed_ids
 
     def save(self, directory: Path | str) -> None:
         """Atomically serialize the ChunkStore to disk using pickle

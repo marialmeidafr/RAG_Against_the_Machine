@@ -4,17 +4,14 @@ from pathlib import Path
 from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 from tqdm import tqdm
-from src.api import serve
-from src.cache import JsonCache
 from src.chunking.base import MAX_CHUNK_SIZE
 from src.evaluation import recall_at_k
 from src.generation.context import SourceReader
-from src.generation.generator import (ANSWER_CACHE_SCOPE, DEFAULT_MODEL,
-                                      AnswerGenerator, GenerationError)
+from src.generation.generator import (DEFAULT_MODEL, AnswerGenerator,
+                                      GenerationError)
 from src.models import (MinimalAnswer, RagDataset, StudentSearchResults,
                         StudentSearchResultsAndAnswer)
-from src.retrieval.indexer import (IndexBuildError, IndexUpdate,
-                                   build_index, update_index)
+from src.retrieval.indexer import IndexBuildError, build_index
 from src.retrieval.store import IndexLoadError
 from src.service import RagService
 
@@ -105,34 +102,12 @@ def _save_json(path: Path, model: BaseModel) -> bool:
     return True
 
 
-def _valid_bool(value: Any, name: str) -> bool:
-    """Check that a CLI flag is a real boolean (--name / --noname)."""
-    if not isinstance(value, bool):
-        _error(f"--{name} must be a boolean, got {value!r}")
-        return False
-    return True
-
-
 def _valid_generation(max_context_tokens: Any, max_new_tokens: Any,
-                      model_name: Any, cache: Any, cache_dir: Any) -> bool:
+                      model_name: Any) -> bool:
     """Check the options shared by answer and answer_dataset."""
     return (_valid_int(max_context_tokens, "max_context_tokens", 1, None)
             and _valid_int(max_new_tokens, "max_new_tokens", 1, None)
-            and _valid_path(model_name, "model_name")
-            and _valid_bool(cache, "cache")
-            and _valid_path(cache_dir, "cache_dir"))
-
-
-def _make_generator(model_name: str, max_context_tokens: int,
-                    max_new_tokens: int, cache: bool,
-                    cache_dir: str) -> AnswerGenerator:
-    """Build the answer generator, with its answer cache if enabled."""
-    answer_cache = None
-    if cache:
-        answer_cache = JsonCache(Path(cache_dir) / "answers.json",
-                                 ANSWER_CACHE_SCOPE)
-    return AnswerGenerator(model_name, max_context_tokens, max_new_tokens,
-                           answer_cache)
+            and _valid_path(model_name, "model_name"))
 
 
 class RagCLI:
@@ -143,47 +118,29 @@ class RagCLI:
         max_chunk_size: int = MAX_CHUNK_SIZE,
         raw_dir: str = "data/raw",
         processed_dir: str = "data/processed",
-        full: bool = False,
     ) -> None:
         """Ingest raw_dir and build the index under processed_dir.
-
-        When an index built with the same settings already exists, only
-        the files added, changed or removed since then are re-indexed.
 
         Args:
             max_chunk_size: Maximum chunk length in characters.
             raw_dir: Corpus root to index.
             processed_dir: Where the index files are written.
-            full: Rebuild everything, even if an index already exists.
         """
         if (not _valid_int(max_chunk_size, "max_chunk_size",
                            1, MAX_CHUNK_SIZE)
                 or not _valid_path(raw_dir, "raw_dir")
                 or not _valid_path(processed_dir, "processed_dir")):
             return
-        if not _valid_bool(full, "full"):
-            return
         start = time.perf_counter()
         try:
-            if full:
-                store, _ = build_index(Path(raw_dir), Path(processed_dir),
-                                       max_chunk_size)
-                update = IndexUpdate(rebuilt=True, added=len(store.files))
-            else:
-                store, _, update = update_index(
-                    Path(raw_dir), Path(processed_dir), max_chunk_size)
+            store, _ = build_index(Path(raw_dir), Path(processed_dir),
+                                   max_chunk_size)
         except IndexBuildError as e:
             _error(str(e))
             return
         except OSError as e:
             _error(f"cannot write the index to {processed_dir}: {e}")
             return
-        if update.rebuilt:
-            print(f"Full build: {update.added} files indexed")
-        else:
-            print(f"Incremental update: {update.added} added, "
-                  f"{update.changed} changed, {update.removed} removed, "
-                  f"{update.unchanged} unchanged")
         print(f"Ingestion complete! Indexed {len(store.chunks)} chunks "
               f"under {processed_dir}/ in "
               f"{time.perf_counter() - start:.1f}s")
@@ -193,7 +150,6 @@ class RagCLI:
         query: str,
         k: int = 10,
         processed_dir: str = "data/processed",
-        cache: bool = True,
     ) -> None:
         """Print the top-k sources for a single query.
 
@@ -201,16 +157,12 @@ class RagCLI:
             query: The question to search for.
             k: Number of sources to return.
             processed_dir: Where the index was built.
-            cache: Reuse and store search results (--nocache: off).
         """
         if (not _valid_query(query) or not _valid_int(k, "k", 1, None)
-                or not _valid_path(processed_dir, "processed_dir")
-                or not _valid_bool(cache, "cache")):
+                or not _valid_path(processed_dir, "processed_dir")):
             return
         try:
-            service = RagService(processed_dir, cache)
-            sources = service.search(query, k)
-            service.save_cache()
+            sources = RagService(processed_dir).search(query, k)
         except IndexLoadError as e:
             _error(str(e))
             return
@@ -226,7 +178,6 @@ class RagCLI:
         k: int = 10,
         save_directory: str = "data/output/search_results",
         processed_dir: str = "data/processed",
-        cache: bool = True,
     ) -> None:
         """Run search over a whole dataset and save StudentSearchResults.
 
@@ -235,13 +186,11 @@ class RagCLI:
             k: Number of sources per question.
             save_directory: Where the StudentSearchResults JSON goes.
             processed_dir: Where the index was built.
-            cache: Reuse and store search results (--nocache: off).
         """
         if (not _valid_int(k, "k", 1, None)
                 or not _valid_path(dataset_path, "dataset_path")
                 or not _valid_path(save_directory, "save_directory")
-                or not _valid_path(processed_dir, "processed_dir")
-                or not _valid_bool(cache, "cache")):
+                or not _valid_path(processed_dir, "processed_dir")):
             return
         dataset = _load_json(dataset_path, RagDataset)
         if dataset is None:
@@ -249,16 +198,13 @@ class RagCLI:
         print(f"Loaded {len(dataset.rag_questions)} questions "
               f"from {dataset_path}")
         start = time.perf_counter()
-        service = RagService(processed_dir, cache)
         try:
-            results = service.search_dataset(dataset, k)
+            results = RagService(processed_dir).search_dataset(dataset, k)
         except IndexLoadError as e:
             _error(str(e))
             return
-        hits, lookups = service.cache_hits()
-        cached = f" ({hits} of {lookups} from cache)" if lookups else ""
         print(f"Searched {len(results.search_results)} questions in "
-              f"{time.perf_counter() - start:.1f}s{cached}")
+              f"{time.perf_counter() - start:.1f}s")
         out_file = _prepare_output(save_directory, dataset_path)
         if out_file is None or not _save_json(out_file, results):
             return
@@ -272,8 +218,6 @@ class RagCLI:
         max_context_tokens: int = 1500,
         max_new_tokens: int = 256,
         model_name: str = DEFAULT_MODEL,
-        cache: bool = True,
-        cache_dir: str = "data/cache",
     ) -> None:
         """Answer a single query using the retrieved context.
 
@@ -284,18 +228,16 @@ class RagCLI:
             max_context_tokens: Token budget for the retrieved snippets.
             max_new_tokens: Maximum length of the answer in tokens.
             model_name: Hugging Face model used for generation.
-            cache: Reuse and store results (--nocache: off).
-            cache_dir: Where the answer cache is kept.
         """
         if (not _valid_query(query) or not _valid_int(k, "k", 1, None)
                 or not _valid_path(processed_dir, "processed_dir")
                 or not _valid_generation(max_context_tokens, max_new_tokens,
-                                         model_name, cache, cache_dir)):
+                                         model_name)):
             return
-        generator = _make_generator(model_name, max_context_tokens,
-                                    max_new_tokens, cache, cache_dir)
+        generator = AnswerGenerator(model_name, max_context_tokens,
+                                    max_new_tokens)
         try:
-            sources, answer = RagService(processed_dir, cache).answer(
+            sources, answer = RagService(processed_dir).answer(
                 query, k, generator)
         except (IndexLoadError, GenerationError) as e:
             _error(str(e))
@@ -313,8 +255,6 @@ class RagCLI:
         max_context_tokens: int = 1500,
         max_new_tokens: int = 256,
         model_name: str = DEFAULT_MODEL,
-        cache: bool = True,
-        cache_dir: str = "data/cache",
     ) -> None:
         """Generate answers for a dataset of search results.
 
@@ -324,15 +264,12 @@ class RagCLI:
             max_context_tokens: Token budget for the retrieved snippets.
             max_new_tokens: Maximum length of each answer in tokens.
             model_name: Hugging Face model used for generation.
-            cache: Reuse answers already generated (--nocache: off). An
-                interrupted run resumes where it stopped.
-            cache_dir: Where the answer cache is kept.
         """
         if (not _valid_path(student_search_results_path,
                             "student_search_results_path")
                 or not _valid_path(save_directory, "save_directory")
                 or not _valid_generation(max_context_tokens, max_new_tokens,
-                                         model_name, cache, cache_dir)):
+                                         model_name)):
             return
         results = _load_json(student_search_results_path,
                              StudentSearchResults)
@@ -345,8 +282,8 @@ class RagCLI:
         total = len(results.search_results)
         print(f"Loaded {total} questions from "
               f"{student_search_results_path}")
-        generator = _make_generator(model_name, max_context_tokens,
-                                    max_new_tokens, cache, cache_dir)
+        generator = AnswerGenerator(model_name, max_context_tokens,
+                                    max_new_tokens)
         reader = SourceReader()
         answers: list[MinimalAnswer] = []
         try:
@@ -364,53 +301,8 @@ class RagCLI:
                                                k=results.k)
         if not _save_json(out_file, output):
             return
-        cached = ""
-        if generator.cache is not None and generator.cache.hits:
-            cached = f" ({generator.cache.hits} from cache)"
-        print(f"Processed {len(answers)} of {total} questions{cached}")
+        print(f"Processed {len(answers)} of {total} questions")
         print(f"Saved student_search_results_and_answer to {out_file}")
-
-    def serve(
-        self,
-        host: str = "127.0.0.1",
-        port: int = 8000,
-        processed_dir: str = "data/processed",
-        max_context_tokens: int = 1500,
-        max_new_tokens: int = 256,
-        model_name: str = DEFAULT_MODEL,
-        cache: bool = True,
-        cache_dir: str = "data/cache",
-    ) -> None:
-        """Serve /search and /answer over a local HTTP API.
-
-        Args:
-            host: Address to listen on (127.0.0.1: this machine only).
-            port: TCP port to listen on.
-            processed_dir: Where the index was built.
-            max_context_tokens: Token budget for the retrieved snippets.
-            max_new_tokens: Maximum length of each answer in tokens.
-            model_name: Hugging Face model used for generation.
-            cache: Reuse and store results (--nocache: off).
-            cache_dir: Where the answer cache is kept.
-        """
-        if (not _valid_path(host, "host")
-                or not _valid_int(port, "port", 1, 65535)
-                or not _valid_path(processed_dir, "processed_dir")
-                or not _valid_generation(max_context_tokens, max_new_tokens,
-                                         model_name, cache, cache_dir)):
-            return
-        service = RagService(processed_dir, cache)
-        try:
-            service.check_index()
-        except IndexLoadError as e:
-            _error(str(e))
-            return
-        generator = _make_generator(model_name, max_context_tokens,
-                                    max_new_tokens, cache, cache_dir)
-        try:
-            serve(host, port, service, generator)
-        except OSError as e:
-            _error(f"cannot listen on {host}:{port}: {e}")
 
     def evaluate(
         self, student_search_results_path: str, dataset_path: str

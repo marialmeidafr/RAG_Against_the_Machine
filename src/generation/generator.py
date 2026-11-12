@@ -1,11 +1,9 @@
 from typing import Any
 
-from src.cache import JsonCache, make_key
 from src.generation.context import SourceText
-from src.generation.prompt import SYSTEM_PROMPT, build_messages, fit_contexts
+from src.generation.prompt import build_messages, fit_contexts
 
 DEFAULT_MODEL = "Qwen/Qwen3-0.6B"
-ANSWER_CACHE_SCOPE = "answers"
 
 
 class GenerationError(Exception):
@@ -17,10 +15,6 @@ class AnswerGenerator:
 
     The model is loaded lazily on first use: loading takes a few seconds
     and commands that fail validation should not pay for it.
-
-    With a cache, an answer already generated for the same question,
-    snippets, prompt and settings is returned at once, without loading
-    the model.
     """
 
     def __init__(
@@ -28,12 +22,10 @@ class AnswerGenerator:
         model_name: str = DEFAULT_MODEL,
         max_context_tokens: int = 1500,
         max_new_tokens: int = 256,
-        cache: JsonCache | None = None,
     ) -> None:
         self.model_name = model_name
         self.max_context_tokens = max_context_tokens
         self.max_new_tokens = max_new_tokens
-        self.cache = cache
         self._tokenizer: Any = None
         self._model: Any = None
 
@@ -83,23 +75,6 @@ class AnswerGenerator:
         Raises:
             GenerationError: If the model cannot be loaded or crashes.
         """
-        key = make_key(self.model_name, self.max_context_tokens,
-                       self.max_new_tokens, SYSTEM_PROMPT,
-                       " ".join(question.split()),
-                       [context.text for context in contexts])
-        if self.cache is not None:
-            cached = self.cache.get(key)
-            if isinstance(cached, str):
-                return cached
-        answer = self._generate(question, contexts)
-        if self.cache is not None:
-            self.cache.set(key, answer)
-            # Saved after each answer: an interrupted run keeps its work.
-            self.cache.save()
-        return answer
-
-    def _generate(self, question: str, contexts: list[SourceText]) -> str:
-        """Run the model (no cache); see generate()."""
         import torch
 
         tokenizer, model = self.load()
