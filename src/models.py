@@ -1,6 +1,6 @@
 import uuid
 from typing import List
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 
 class MinimalSource(BaseModel):
@@ -57,32 +57,3 @@ class StudentSearchResultsAndAnswer(BaseModel):
 
     search_results: List[MinimalAnswer]
     k: int
-
-
-class SearchRequest(BaseModel):
-    """Body (or query string) of a /search or /answer API request."""
-
-    query: str
-    k: int = Field(default=10, ge=1, le=100)
-
-    @field_validator("query")
-    @classmethod
-    def query_not_blank(cls, value: str) -> str:
-        """Reject an empty or whitespace-only query."""
-        if not value.strip():
-            raise ValueError("query must not be empty")
-        return value
-
-
-class SearchResponse(BaseModel):
-    """Reply of the /search API endpoint."""
-
-    query: str
-    k: int
-    retrieved_sources: List[MinimalSource]
-
-
-class AnswerResponse(SearchResponse):
-    """Reply of the /answer API endpoint."""
-
-    answer: str
