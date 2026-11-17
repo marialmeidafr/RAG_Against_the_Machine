@@ -1,3 +1,14 @@
+ifneq ($(wildcard /sgoinfre/$(USER)),)
+CACHE_DIR ?= /sgoinfre/$(USER)/.cache
+endif
+ifdef CACHE_DIR
+export UV_CACHE_DIR := $(CACHE_DIR)/uv
+export HF_HOME := $(CACHE_DIR)/huggingface
+export UV_PROJECT_ENVIRONMENT := $(CACHE_DIR)/venv/$(notdir $(CURDIR))
+export UV_LINK_MODE := copy
+endif
+VENV := $(or $(UV_PROJECT_ENVIRONMENT),.venv)
+
 all: install
 
 install:
@@ -24,8 +35,7 @@ run:
 			--dataset_path data/datasets/AnsweredQuestions/$$name || exit 1; \
 	done
 
-# Answer generation is slow on CPU (~25 s per question, ~45 min per
-# dataset), so it has its own rule. Needs the search results of `make run`.
+
 answer:
 	@for d in $(DATASETS); do \
 		name=dataset_$${d}_public.json; \
@@ -63,7 +73,7 @@ clean:
 
 fclean: clean
 	@echo "🗑️ Removing virtual environment..."
-	@rm -rf .venv
+	@rm -rf .venv $(VENV)
 
 re: fclean all
 
