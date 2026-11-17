@@ -64,7 +64,8 @@ make install        # runs uv sync
 | Rule | What it does |
 |---|---|
 | `make install` | Installs the dependencies with `uv sync`. |
-| `make run` | Runs the whole pipeline: index, then search and recall for the docs and code datasets, then answer generation for both. |
+| `make run` | Runs the mandatory pipeline: index, then search and recall for the docs and code datasets (a few seconds). |
+| `make answer` | Generates the answers for both datasets from the search results of `make run`. Slow on CPU: about 45 minutes per dataset. |
 | `make debug` | Starts the CLI under `pdb`. |
 | `make lint` | Runs `flake8 .` and `mypy` with the flags required by the subject. |
 | `make lint-strict` | Runs `flake8 .` and `mypy . --strict`. |
@@ -72,8 +73,8 @@ make install        # runs uv sync
 | `make clean` | Removes caches (`__pycache__`, `.mypy_cache`, `.pytest_cache`). |
 | `make fclean` | `clean`, and also removes `.venv`. |
 
-`make run` accepts variables: `make run DATASETS=docs` runs only the docs
-questions, `make run K=5` retrieves 5 sources instead of 10.
+`make run` and `make answer` accept variables: `make run DATASETS=docs` runs
+only the docs questions, `make run K=5` retrieves 5 sources instead of 10.
 
 ### Commands
 
