@@ -15,3 +15,4 @@ moulinette*
 # local copies of the subject and the corrector-only datasets
 datasets_private/
 *.subject.pdf
+*.pdf
