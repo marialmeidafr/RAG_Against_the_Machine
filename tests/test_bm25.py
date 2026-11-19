@@ -90,7 +90,7 @@ def test_ties_prefer_lowest_id() -> None:
 
 
 def test_retriever_is_abstract() -> None:
-    from src.retrieval.base import Retriever
+    from src.retrieval.bm25 import Retriever
     with pytest.raises(TypeError):
         Retriever()  # type: ignore[abstract]
 
