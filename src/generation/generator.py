@@ -100,7 +100,6 @@ class AnswerGenerator:
                 )
         except RuntimeError as e:
             raise GenerationError(f"generation failed: {e}") from e
-        # output holds the prompt followed by the answer: keep the answer.
         new_tokens = output[0][inputs["input_ids"].shape[1]:]
         answer: str = tokenizer.decode(new_tokens, skip_special_tokens=True)
         return answer.strip()

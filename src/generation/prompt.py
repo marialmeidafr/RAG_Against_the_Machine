@@ -46,7 +46,6 @@ def fit_contexts(
         size = count_tokens(snippet)
         if used + size > budget:
             if not snippets:
-                # About 4 characters per token: cut, then re-check.
                 snippet = snippet[:budget * 4]
                 while snippet and count_tokens(snippet) > budget:
                     snippet = snippet[:int(len(snippet) * 0.9)]

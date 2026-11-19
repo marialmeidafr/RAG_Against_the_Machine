@@ -60,7 +60,6 @@ class Chunker(ABC):
         cuts = sorted(set([0, text_len] + valid_boundaries))
         raw_segments = list(zip(cuts, cuts[1:]))
 
-        # Glue consecutive segments while they fit in max_chunk_size.
         merged_segments: list[tuple[int, int]] = []
         if raw_segments:
             curr_start, curr_end = raw_segments[0]

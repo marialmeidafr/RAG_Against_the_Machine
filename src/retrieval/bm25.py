@@ -17,15 +17,14 @@ class BM25Retriever(Retriever):
     are computed at query time.
     """
 
-    # Bump when the saved state or the tokenizer changes.
     FORMAT_VERSION = 2
     FILE_NAME = "bm25.pkl"
 
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
         self.k1 = k1
         self.b = b
-        self.postings: dict[str, dict[int, int]] = {}  # term -> {id: tf}
-        self.doc_len: dict[int, int] = {}  # chunk_id -> number of tokens
+        self.postings: dict[str, dict[int, int]] = {}
+        self.doc_len: dict[int, int] = {}  # number of tokens
         self.total_len: int = 0
 
     def add(self, chunk_id: int, text: str) -> None:
@@ -57,7 +56,6 @@ class BM25Retriever(Retriever):
         if not query_tokens:
             return []
 
-        # denom = tf + k1 * (1 - b + b * dl / avgdl) = tf + base + slope*dl
         k1, b = self.k1, self.b
         avgdl = self.total_len / n_docs
         base = k1 * (1.0 - b)
