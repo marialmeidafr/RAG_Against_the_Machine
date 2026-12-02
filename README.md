@@ -69,7 +69,6 @@ make install        # runs uv sync
 | `make debug` | Starts the CLI under `pdb`. |
 | `make lint` | Runs `flake8 .` and `mypy` with the flags required by the subject. |
 | `make lint-strict` | Runs `flake8 .` and `mypy . --strict`. |
-| `make test` | Runs the unit tests with pytest. |
 | `make clean` | Removes caches (`__pycache__`, `.mypy_cache`, `.pytest_cache`). |
 | `make fclean` | `clean`, and also removes `.venv`. |
 

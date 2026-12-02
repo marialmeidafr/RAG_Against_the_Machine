@@ -53,10 +53,6 @@ lint:
 		--ignore-missing-imports --disallow-untyped-defs \
 		--check-untyped-defs
 
-test:
-	@echo "🧪 Running tests..."
-	@uv run pytest -v
-
 lint-strict:
 	@uv run flake8 .
 	@uv run mypy . --strict
@@ -77,4 +73,4 @@ fclean: clean
 
 re: fclean all
 
-.PHONY: all install run answer debug clean fclean lint lint-strict test re
+.PHONY: all install run answer debug clean fclean lint lint-strict re
