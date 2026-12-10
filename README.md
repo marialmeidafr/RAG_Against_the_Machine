@@ -1,6 +1,8 @@
-*This project has been created as part of the 42 curriculum by mariaalm.*
-
 # RAG against the machine
+
+<p align="center">
+  <img src="https://i.giphy.com/6L3aMQx3sRd5siPhaT.gif" alt="rag gif" width="400" />
+</p>
 
 ## Description
 
