@@ -1,4 +1,4 @@
-# RAG against the machine
+<h1 align="center"> RAG against the machine </h1>
 
 <p align="center">
   <img src="https://i.giphy.com/6L3aMQx3sRd5siPhaT.gif" alt="rag gif" width="400" />
